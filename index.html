@@ -2743,6 +2743,68 @@ function printDDS(){
   // Просто печатаем как есть на экране — никаких переключений
   window.print();
 }
+  // ══════════════════════════════════════════════════════
+// СПРАВОЧНИК СОТРУДНИКОВ (ФОТ): объединение дублей банк/наличка
+// ══════════════════════════════════════════════════════
+// Явные опечатки: что → во что (нижний регистр, ё=е). Лишнее удалите.
+const FOT_ALIASES={
+  'калилова юлия':'халилова юлия',
+  'байгина арина':'байгина алина',
+};
+// Принудительное имя для группы: 'фамилия|первая буква имени':'Как показывать'
+// Пример: {'сурин|а':'Сурин А.'}
+const FOT_DISPLAY={};
+
+const fotNorm=s=>{
+  const n=String(s||'').replace(/\u00a0/g,' ').replace(/ё/gi,'е').replace(/\./g,' ')
+    .trim().toLowerCase().replace(/\s+/g,' ');
+  return FOT_ALIASES[n]||n;
+};
+const fotClean=s=>String(s||'').replace(/\u00a0/g,' ').replace(/\./g,' ').trim().replace(/\s+/g,' ');
+
+function makeFotDir(rawNames){
+  const bySur={};
+  rawNames.forEach(raw=>{
+    const p=fotNorm(raw).split(' ');if(!p[0])return;
+    const ini=p[1]?p[1][0]:'';
+    ((bySur[p[0]]??={})[ini]??=[]).push(fotClean(raw));
+  });
+  const key=raw=>{
+    const p=fotNorm(raw).split(' ');const sur=p[0];
+    let ini=p[1]?p[1][0]:'';
+    if(!ini&&bySur[sur]){
+      const inis=Object.keys(bySur[sur]).filter(Boolean);
+      if(inis.length===1)ini=inis[0];
+    }
+    return sur+'|'+ini;
+  };
+  const disp={};
+  rawNames.forEach(raw=>{
+    const k=key(raw),c=fotClean(raw);if(!k||!c)return;
+    const cur=disp[k],nt=c.split(' ').length;
+    if(!cur||nt>cur.split(' ').length||(nt===cur.split(' ').length&&c.length>cur.length))disp[k]=c;
+  });
+  Object.assign(disp,FOT_DISPLAY);
+  return {label:raw=>disp[key(raw)]||fotClean(raw)};
+}
+
+function applyFotDir(){
+  const dir=makeFotDir([...new Set(TXNS.filter(t=>t.fot).map(t=>t.fot))]);
+  TXNS.forEach(t=>{if(t.fot)t.fot=dir.label(t.fot);});
+}
+
+// Применить сразу при открытии
+applyFotDir();
+
+// Применять после каждого «Обновить данные» (данные из Sheets заменяют TXNS)
+(function(){
+  const _orig=refreshDDSData;
+  refreshDDSData=async function(){
+    await _orig.apply(this,arguments);
+    applyFotDir();
+    refresh();
+  };
+})();
 </script>
 
 </body></html>
